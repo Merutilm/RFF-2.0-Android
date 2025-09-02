@@ -15,11 +15,7 @@ namespace merutilm::rff2 {
 
         using RenderContextConfiguratorAbstract::RenderContextConfiguratorAbstract;
 
-        void configureImageContext(const VkExtent2D &extent) override {
-            //no operation
-        }
-
-        void configureRenderContext(vkh::RenderPassManagerRef rpm) override {
+        void configure(vkh::RenderPassManagerRef rpm) override {
 
             rpm.appendAttachment(PRESENT_ATTACHMENT_INDEX, {
                                      .flags = 0,
