@@ -28,7 +28,7 @@ namespace merutilm::rff2 {
                                        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                                        .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
                                        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-                                       .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, //imgui rendering requires color attachment for swapchain
+                                       .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR}, //skip imgui render
                                       swapchainImageContextGetter());
         }
 
