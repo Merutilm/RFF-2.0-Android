@@ -182,10 +182,9 @@ android/upstream-changes.sh   # new upstream commits + changed files since the l
 **App name:** RFF 2.0: Fractal Deep Zoom
 
 **Short description** (80 characters max)
-- EN: Explore the Mandelbrot set to extreme depths, rendered on your phone's GPU.
-- KO: 휴대폰 GPU로 만델브로트 집합을 끝없이 깊이 확대해 보세요.
+> Explore the Mandelbrot set to extreme depths, rendered on your phone's GPU.
 
-**Full description (EN)**
+**Full description**
 
 > RFF 2.0 is a Mandelbrot set explorer built for extreme depth. It uses perturbation theory and its own
 > acceleration algorithms (MPA, SRPC, HNRE), which keep zooms far beyond 10^300 practical, even on a phone.
@@ -201,23 +200,6 @@ android/upstream-changes.sh   # new upstream commits + changed files since the l
 >
 > RFF 2.0 for Android is free software (GPL-3.0). The original RFF 2.0 is by Merutilm. The Android port
 > was written by Claude Opus 5.5 with Merutilm. Source code: https://github.com/Merutilm/RFF-2.0-Android
-
-**전체 설명 (KO)**
-
-> RFF 2.0은 극한의 깊이까지 들어가는 만델브로트 집합 탐색기입니다. 섭동 이론과 자체 가속 알고리즘(MPA, SRPC, HNRE)을
-> 사용해 10^300을 훨씬 넘는 배율도 휴대폰에서 현실적인 시간 안에 렌더링합니다.
->
-> • 두 손가락으로 원하는 곳을 확대하고, 한 손가락으로 둘러보기
-> • 수억 회의 반복 계산과 부드럽고 정확한 색 표현
-> • 팔레트, 스트라이프, 표면 조명, 블룸 등 다양한 후처리 효과
-> • 위치와 렌더링 설정 저장·불러오기 (데스크톱 RFF 2.0과 호환)
-> • 확대 영상 내보내기 (H.264 MP4)
->
-> 렌더링에는 Vulkan을 사용하며, 배정밀도를 지원하지 않는 GPU에서도 동작합니다. 광고와 추적이 없고, 어떤 데이터도
-> 수집하지 않습니다.
->
-> RFF 2.0 for Android는 자유 소프트웨어(GPL-3.0)입니다. 원작 RFF 2.0의 제작자는 Merutilm이며, 안드로이드 포팅은
-> Claude Opus 5.5가 Merutilm과 함께 작성했습니다. 소스 코드: https://github.com/Merutilm/RFF-2.0-Android
 
 **Category:** Education (or Art & Design) · **Tags:** fractal, mandelbrot, math, zoom
 
