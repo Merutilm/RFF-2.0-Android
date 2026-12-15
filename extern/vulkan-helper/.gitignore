@@ -1,0 +1,15 @@
+cmake-build-debug
+cmake-build-release
+*.ps1
+*.sh
+.idea
+.clang-format
+bin
+vkh_demo
+lib
+extern
+.gitmodules
+lib_export
+res
+shaders
+/CMakeLists.txt
