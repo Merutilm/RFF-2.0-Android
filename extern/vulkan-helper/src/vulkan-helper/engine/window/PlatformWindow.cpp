@@ -1,12 +1,23 @@
 
 //
 // Created by Merutilm on 2026-02-07.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: touch routing, background idling, frame pacing, pinch callback.
 
 #include <vulkan-helper/base/logger.hpp>
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
 
 #ifdef VKH_USE_IMGUI
 #include "imgui.h"
+#endif
+
+#ifdef __ANDROID__
+// [Android] Touches are routed by the GLFW shim when the finger goes down: on an ImGui window -> ImGui only,
+// elsewhere -> the fractal view only. ImGui's WantCaptureMouse would be stale/wrong for touch (there is no hover
+// between touches), so it is not used to filter the mouse events here.
+#define VKH_IMGUI_CAPTURES_MOUSE() false
+#else
+#define VKH_IMGUI_CAPTURES_MOUSE() ImGui::GetIO().WantCaptureMouse
 #endif
 
 namespace merutilm::vkh {
@@ -24,10 +35,26 @@ namespace merutilm::vkh {
         auto started = getTime();
         while (!glfwWindowShouldClose(window)) {
 
+#ifdef __ANDROID__
+            if (!canRenderNow()) {
+                // [Android] app is in the background / has no surface: block on the looper for up to 200 ms waiting
+                // for lifecycle events (APP_CMD_INIT_WINDOW) instead of spinning, so the app uses no CPU there.
+                glfwAndroidPump(200);
+                glfwPollEvents();
+                continue;
+            }
+#endif
             glfwPollEvents();
             updateTime();
             const auto now = getTime();
             const auto elapsed = now - started;
+#ifdef __ANDROID__
+            // [Android] Not yet time for the next frame: sleep 0.5 ms instead of busy-waiting (battery and heat).
+            // The desktop build keeps the original spin.
+            if (elapsed <= 1.0f / initializerSettings.framerate) {
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+#endif
 
 
             if (elapsed > 1.0f / initializerSettings.framerate) {
@@ -103,7 +130,7 @@ namespace merutilm::vkh {
 
     void PlatformWindow::processMouseEnter(GLFWwindow *window, const int entered) {
 #ifdef VKH_USE_IMGUI
-        if (ImGui::GetIO().WantCaptureMouse)
+        if (VKH_IMGUI_CAPTURES_MOUSE())
             return;
 #endif
         const auto pwb = static_cast<PlatformWindow *>(glfwGetWindowUserPointer(window));
@@ -118,7 +145,7 @@ namespace merutilm::vkh {
 
     void PlatformWindow::processMousePos(GLFWwindow *window, double x, double y) {
 #ifdef VKH_USE_IMGUI
-        if (ImGui::GetIO().WantCaptureMouse)
+        if (VKH_IMGUI_CAPTURES_MOUSE())
             return;
 #endif
 
@@ -148,7 +175,7 @@ namespace merutilm::vkh {
 
     void PlatformWindow::processMouseButton(GLFWwindow *window, int button, int action, int mods) {
 #ifdef VKH_USE_IMGUI
-        if (ImGui::GetIO().WantCaptureMouse)
+        if (VKH_IMGUI_CAPTURES_MOUSE())
             return;
 #endif
 
@@ -176,12 +203,17 @@ namespace merutilm::vkh {
 
     void PlatformWindow::processScroll(GLFWwindow *window, double x, double y) {
 #ifdef VKH_USE_IMGUI
-        if (ImGui::GetIO().WantCaptureMouse)
+        if (VKH_IMGUI_CAPTURES_MOUSE())
             return;
 #endif
 
         const auto pwb = static_cast<PlatformWindow *>(glfwGetWindowUserPointer(window));
         pwb->eventSystem.mouseWheel.onMouseScroll.invoke(static_cast<float>(y));
+    }
+
+    void PlatformWindow::processPinch(GLFWwindow *window, const float scale, const double x, const double y) {
+        const auto pwb = static_cast<PlatformWindow *>(glfwGetWindowUserPointer(window));
+        pwb->eventSystem.mouseWheel.onPinch.invoke(scale, static_cast<int>(x), static_cast<int>(y));
     }
 
     void PlatformWindow::processWindowSize(GLFWwindow *window, int width, int height) {
@@ -230,6 +262,9 @@ namespace merutilm::vkh {
     }
 
     void PlatformWindow::setIcon() const {
+#ifdef __ANDROID__
+        return; // launcher icon is provided by the APK
+#endif
         if (initializerSettings.icon.empty())
             return;
 
@@ -267,6 +302,10 @@ namespace merutilm::vkh {
         glfwSetWindowIconifyCallback(window, processWindowMinimize);
         glfwSetDropCallback(window, processDropCallback);
         glfwSetWindowFocusCallback(window, processWindowFocus);
+#ifdef __ANDROID__
+        // [Android] touch extension of the GLFW shim: two-finger pinch -> eventSystem.mouseWheel.onPinch
+        glfwAndroidSetPinchCallback(window, processPinch);
+#endif
         glfwSetWindowAttrib(window, GLFW_RESIZABLE, initializerSettings.resizable ? GLFW_TRUE : GLFW_FALSE);
         setIcon();
     }

@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-05-16.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: the compute-shader iterator is used only when the GPU supports it.
 //
 
 #include "FnExplore.hpp"
@@ -123,7 +125,8 @@ namespace merutilm::rff2 {
                 frt.general.logZoom = locateResult.logZoom;
                 const dex dcMax = app.calcDcMax(frt.general.logZoom, settings.render.display.clarityMultiplier);
                 const int64_t refExp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
-                if (app.createAppropriateRenderData(settings.render.computeShader.use, frt.general.logZoom, startTime,
+                // [Android] the setting can be on (e.g. a file made on desktop) while the GPU lacks Float64/Int64
+                if (app.createAppropriateRenderData(settings.render.computeShader.use && app.isComputeShaderAvailable(), frt.general.logZoom, startTime,
                                                     frt, dcMax,
                                                     refExp10, // TODO change calcTotalLength to matching period
                                                     data->getReference()->calcTotalLength()) == RFFResults::SUCCESS) {

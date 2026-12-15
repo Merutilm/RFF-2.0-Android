@@ -1,3 +1,8 @@
+//
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: 64-bit values are declared as `dstore` (shaders/include/real.glsl) so this file also
+//   compiles without shaderFloat64 (RFF_FP32 build). The buffer layout is unchanged.
+//
 #include <desc_fractal_surface.glsl>
 #include <desc_iteration.glsl>
 #include <desc_time.glsl>
@@ -11,21 +16,21 @@
 vec3 get_normal(
     ivec2 iter_coord, float m
 ) {
-    double ld = get_log_iteration(iter_coord, ivec2(-1, -1));
-    double d = get_log_iteration(iter_coord, ivec2(0, -1));
-    double rd = get_log_iteration(iter_coord, ivec2(1, -1));
-    double l = get_log_iteration(iter_coord, ivec2(-1, 0));
-    double r = get_log_iteration(iter_coord, ivec2(1, 0));
-    double lu = get_log_iteration(iter_coord, ivec2(-1, 1));
-    double u = get_log_iteration(iter_coord, ivec2(0, 1));
-    double ru = get_log_iteration(iter_coord, ivec2(1, 1));
+    real ld = get_log_iteration(iter_coord, ivec2(-1, -1));
+    real d = get_log_iteration(iter_coord, ivec2(0, -1));
+    real rd = get_log_iteration(iter_coord, ivec2(1, -1));
+    real l = get_log_iteration(iter_coord, ivec2(-1, 0));
+    real r = get_log_iteration(iter_coord, ivec2(1, 0));
+    real lu = get_log_iteration(iter_coord, ivec2(-1, 1));
+    real u = get_log_iteration(iter_coord, ivec2(0, 1));
+    real ru = get_log_iteration(iter_coord, ivec2(1, 1));
     float multiplier = float(iteration_info_settings.extent.x) / 1280.0 * m;
 
     float dzDx = clamp(float(exp10(rd + 2.0 * r + ru) - exp10(ld + 2.0 * l + lu)) * multiplier, -1e20, 1e20);
     float dzDy = clamp(float(exp10(lu + 2.0 * u + ru) - exp10(ld + 2.0 * d + rd)) * multiplier, -1e20, 1e20);
 
     vec2 uv = vec2(iter_coord) / vec2(iteration_info_settings.extent) + surface_settings.wave_offset;
-    float t = float(time_settings.time);
+    float t = float(dload(time_settings.time)); // time is stored as a 64-bit double; dload is identity in the fp64 build
     float wave_frequency = surface_settings.wave_frequency;
     float wave_speed = surface_settings.wave_speed;
     float wave_strength = surface_settings.wave_strength;

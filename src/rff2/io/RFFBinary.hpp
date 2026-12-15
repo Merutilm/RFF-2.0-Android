@@ -1,11 +1,14 @@
 //
 // Created by Merutilm on 2025-06-23.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Fix: the parent directory of an exported file is created when missing.
 //
 
 #pragma once
 
 #include "../app/IOUtilities.h"
 #include <fstream>
+#include <filesystem>
 #include <concepts>
 
 #include "vulkan-helper/base/vkh.hpp"
@@ -56,6 +59,12 @@ namespace merutilm::rff2 {
 
         template<RFFBinaryRequirements B>
         static void exportFile(const B &b, const std::filesystem::path &path) {
+            // e.g. the automatic backup goes to <filesDir>/bin/..., which does not exist on a fresh Android install;
+            // without this the export failed with "Cannot save file"
+            if (path.has_parent_path()) {
+                std::error_code ec;
+                std::filesystem::create_directories(path.parent_path(), ec);
+            }
             if (std::ofstream out(path, std::ios::out | std::ios::binary | std::ios::trunc); out.is_open()) {
                 IOUtilities::encodeAndWrite(out, VERSION);
                 b.write(out);

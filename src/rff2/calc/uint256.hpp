@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 10/24/26.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: x86 intrinsic headers replaced by X86Compat.hpp (arm64 equivalents on non-x86 targets).
 //
 
 #pragma once
@@ -7,7 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <gmp.h>
-#include <immintrin.h>
+#include "../util/X86Compat.hpp"
 #include <iosfwd>
 #include <string>
 

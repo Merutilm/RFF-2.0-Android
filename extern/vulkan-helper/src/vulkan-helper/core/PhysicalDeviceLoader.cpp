@@ -1,7 +1,10 @@
 //
 // Created by Merutilm on 2025-07-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: logs the selected GPU and the features that decide the fp32 fallback.
 //
 
+#include <string>
 #include <vulkan-helper/core/PhysicalDeviceLoader.hpp>
 
 #include <vulkan-helper/base/vkh_base.hpp>
@@ -59,6 +62,18 @@ namespace merutilm::vkh {
                 vkGetPhysicalDeviceMemoryProperties(physicalDevice, &physicalDeviceMemoryProperties);
                 vkGetPhysicalDeviceFeatures(physicalDevice, &physicalDeviceFeatures);
                 queueFamilyIndices = PhysicalDeviceUtils::findQueueFamilies(pd, surface);
+                // Logs the selected GPU and the capabilities that decide the code paths: float64/int64 (fp32 shader
+                // variants, CPU iteration) and maxBoundDescriptorSets. Useful in bug reports (logcat tag "RFF").
+                logger::log("GPU: {} (api {}.{}.{}, driver {:#x}) float64={} int64={} maxStorageBuf={} maxImage2D={} maxSets={}",
+                            std::string(physicalDeviceProperties.deviceName),
+                            VK_VERSION_MAJOR(physicalDeviceProperties.apiVersion),
+                            VK_VERSION_MINOR(physicalDeviceProperties.apiVersion),
+                            VK_VERSION_PATCH(physicalDeviceProperties.apiVersion),
+                            physicalDeviceProperties.driverVersion, physicalDeviceFeatures.shaderFloat64,
+                            physicalDeviceFeatures.shaderInt64,
+                            physicalDeviceProperties.limits.maxStorageBufferRange,
+                            physicalDeviceProperties.limits.maxImageDimension2D,
+                            physicalDeviceProperties.limits.maxBoundDescriptorSets);
                 const VkSurfaceCapabilitiesKHR capabilities = populateSurfaceCapabilities(surface);
                 maxFramesInFlight = capabilities.minImageCount + 1;
                 if (capabilities.maxImageCount > 0 && maxFramesInFlight > capabilities.maxImageCount) {

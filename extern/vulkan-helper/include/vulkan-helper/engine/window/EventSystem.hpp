@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2026-02-06.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: pinch gesture event.
 //
 
 #pragma once
@@ -23,6 +25,10 @@ namespace merutilm::vkh {
 
         struct MouseWheelEvents {
             Listener<float> onMouseScroll;
+            // [Android] Two-finger pinch, emitted by the GLFW shim (android/src/glfw_android.cpp).
+            //   scale : finger distance now / finger distance at the previous event (> 1: fingers spread = zoom in)
+            //   x, y  : midpoint of the two fingers in window pixels (the zoom center)
+            Listener<float, int, int> onPinch;
         };
 
         struct MouseDragEvents {

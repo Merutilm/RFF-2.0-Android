@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-07-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: VK_ERROR_SURFACE_LOST_KHR on present is not fatal.
 //
 
 #include <vulkan-helper/base/config.hpp>
@@ -27,7 +29,9 @@ namespace merutilm::vkh {
     void LogicalDevice::queuePresent(const VkPresentInfoKHR *presentInfo) {
         std::scoped_lock lock(queueMutex);
         const VkResult result = vkQueuePresentKHR(presentQueue, presentInfo);
-        if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR) {
+        // [Android] VK_ERROR_SURFACE_LOST_KHR: the window was destroyed between acquire and present (app sent to the
+        // background). Treated like OUT_OF_DATE: this frame is dropped and the swapchain is rebuilt later.
+        if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
             logger::log("warning : the surface is suboptimal or out of date. your window resizing request is so fast!");
         } else if (result != VK_SUCCESS) {
             throw exception_invalid_state("Failed to present queue! " + std::to_string(result));

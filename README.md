@@ -1,217 +1,250 @@
-# RFF 2.0
+# RFF 2.0 for Android
 
+An Android port of **[RFF 2.0](https://github.com/Merutilm/RFF-2.0)** (*Ridiculously Fast Fractal*), the Vulkan
+Mandelbrot deep-zoom renderer by **Merutilm**. The renderer, its algorithms and its file formats are the
+original's. This fork adds what a phone needs: touch controls, a mobile UI, the Android platform layer, and
+fallbacks for mobile GPUs.
 
-## What is RFF?
+> This is an independent fork. It tracks the original project and pulls in its updates (see
+> [Keeping up with RFF 2.0](#keeping-up-with-rff-20)). It is not a replacement for the desktop version.
 
-**RFF** is an abbreviation for <u>**Ridiculously Fast Fractal**</u>.
+---
 
-- As the name suggests, This program is prioritized the speed over stability or accuracy.
+## Authors
 
-## Overview
-### Important : This program is **NOT COMPATIBLE** with **RFF(Java)** file extensions!
+| | |
+|---|---|
+| **Merutilm** | Author of RFF / RFF 2.0: the renderer, its algorithms (FPG, MPA, SRPC, HNRE) and everything not listed below. For this fork: the requirements, the design decisions, and all on-device testing and bug reports. |
+| **Claude Opus 5.5** (Anthropic AI model, `claude-opus-5-5`) | Wrote the Android port in December 2026, working with Merutilm: the platform layer, the mobile UI, the GPU fallbacks, the bug fixes, the build system and this README. |
 
-- A program that achieves extremely fast `Power-2 MB set`.
-
-- The application is built with the `Vulkan`.
-
-- This program uses `FPG(Fast-period-guessing)` which I developed. It automatically generates the `longest period` of the selected location.
-This value is unmodifiable.
-
-- This program uses `MPA(Multi-Periodic Approximation)` which I developed.
-It is derived from `BLA` but completely replaces traditional `BLA`, achieving speedups of more than 2 times. \
-To put it simply, it skips to the `Periodic point` directly.
-
-- This program uses `SRPC(Segment-based Recursive Pattern-approximate Compression)` which I developed.
-This algorithm significantly reduces the lookup time for compressed references. 
-Although it is less efficient than zhuoran's existing waypoint-based reference compression,
-it is very fast.
-
-- This program uses `HNRE(Hierarchical Nested Reference Estimation)` which I developed.
-Drawing inspiration from the Nested Minibrot calculation in the `Lavaurs` algorithm. 
-However, the approach is entirely different and can be generalized.
-
-- You can specify a compressor to render even extremely long period using less memory. \
-Of course, the approximation table can also be compressed using this algorithm, and jumps a <u>**HUGE**</u> process! \
-Therefore, If you are trying to render long periods (over `10,000,000` or so), You should compress the references. \
-This will be <u>**SIGNIFICANTLY**</u> faster because it <u>**SUPERJUMPS**</u> process of table creation. 
-
-- If it is still slow, Try using a Compute Shader! it is extremely powerful for Spiral patterns like `Seahorse Valley`, `Elephant Valley`.
-
-- Save amazing images using shaders!
-
-## Get Started
-
-- It's very simple. Just go into the `releases`, 
-download the zip,
-unzip it and run installer.
-
-- Or you can build manually.
-
-### Requirements
-*IMPORTANT : To use this application, the GPU must support `Vulkan`.*
-
-If the following error occurs even though `Vulkan` is installed correctly, it is caused by the GPU not supporting `Vulkan`. 
-In this case, use version `2.0.12.1`. Supported OS of this version is only Windows.
-```terminaloutput
-- [INITIALIZE] No suitable physical device found 
-
-- registry lookup failed to get layer manifest file 
-```
-
-### Launch Application
-#### installation
-Go release, Install the .zip file that is compatible with your operating system.
-Unzip and run it.
-
-The application requires `opencv 4.11.0` and `vulkan`.
-
-**It is configured to run on all 64-bit CPUs. If you want faster performance, build it yourself.**
-
-
-#### for Windows
-
-1. Install [MSYS2](https://www.msys2.org/)
-2. Launch `clang64.exe`
-3. Update MSYS2 packages:
-```bash
-pacman -Syu
-```
-
-4. Restart `clang64.exe`
-
-5. Install required packages:
-```bash
-pacman -S mingw-w64-clang-x86_64-gmp  # If you want to build gmp manually, do not run that command.
-pacman -S mingw-w64-clang-x86_64-make
-pacman -S mingw-w64-clang-x86_64-cmake
-pacman -S mingw-w64-clang-x86_64-ninja
-pacman -S mingw-w64-clang-x86_64-clang
-pacman -S mingw-w64-clang-x86_64-ffmpeg
-pacman -S mingw-w64-clang-x86_64-vulkan
-pacman -S mingw-w64-clang-x86_64-glm
-pacman -S mingw-w64-clang-x86_64-glfw
-```
-
-6. Add the following directory to your Windows environment variable:
-```text
-MSYS2_ROOT : your-installed-msys2-path
-Path : %MSYS2_ROOT%\clang64\bin
-```
-
-7. Restart the terminal or your PC after updating the environment variables.
-
-
-#### for Linux (Ubuntu 24.04)
-
-
-```bash
-sudo apt update
-sudo apt install -y clang clang-tools build-essential make cmake libopencv-dev libvulkan-dev libglm-dev ninja-build libgtk-3-dev git wget xz-utils libglfw3-dev
-
-wget https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
-# You can get any version from https://gmplib.org/download/snapshot/gmp-next/
-tar -xf gmp-6.3.0.tar.xz
-cd gmp-6.3.0
-mkdir build
-cd build
-
-
-../configure CFLAGS="-O3 -march=native"
-make -j$(nproc)
-sudo make install
-cd ~
-
-sudo ldconfig
+Every file the port added or changed carries a header such as
 
 ```
+// Created by Merutilm on 2025-08-08.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: ...
+```
 
+and every changed section has a comment that explains what changed and why. Run `git diff` against the original
+repository to see the exact changes.
 
-### Build
-The dependency [libgmp](https://gmplib.org/download/snapshot) must be built separately.  
-**Static library** is required.
+---
 
-The dependency [opencv](https://github.com/opencv/opencv/tree/4.11.0) must be built separately.  
-**Dynamic library** is required.
+## Requirements
 
-The dependency [vulkan-headers](https://github.com/KhronosGroup/Vulkan-Headers) must be built separately.  
-The dependency [vulkan-loader](https://github.com/KhronosGroup/Vulkan-Loader) must be built separately.  
-**Dynamic library** is required.
+- Android 10 (API 29) or newer, **arm64-v8a**
+- A GPU with **Vulkan 1.0**
+- Tested on: Samsung Galaxy S21 (Exynos 2100, Mali-G78 MP14, Android 15)
 
+GPUs without `shaderFloat64` (most phone GPUs, including Mali) are fully supported: the app switches to float32
+shader variants by itself. See [GPU differences](#gpu-differences).
+
+## Controls
+
+| Desktop RFF 2.0 | Android |
+|---|---|
+| Mouse wheel zoom | **Two-finger pinch** (zooms around the midpoint of the fingers) |
+| Mouse drag | One-finger drag |
+| Click | Tap |
+| Control window (ImGui) | **⋮ button (top right)** opens a translucent black settings panel |
+| Status window | **Status bar at the bottom**, toggle with *Show Status* in the settings panel |
+| File dialogs | Android system file picker (Storage Access Framework) |
+
+---
+
+## What changed compared to RFF 2.0
+
+### Platform layer (new)
+- **`android/src/glfw_android.cpp`, `android/include/GLFW/glfw3.h`**: a small GLFW-compatible layer on top of
+  `NativeActivity` / `android_native_app_glue`. RFF and vulkan-helper are written against GLFW. Keeping that API
+  means the desktop code runs nearly unchanged. It handles:
+  - the window lifecycle (background/foreground)
+  - touch → mouse and pinch events
+  - routing touches either to the UI or to the fractal
+  - display density and system-bar insets
+  - the soft keyboard
+  - offscreen windows for video export (`AImageReader`)
+- **`RffActivity.java`**: the system file picker, text typed on the soft keyboard, immersive full screen, and log
+  dumps (`Android/data/com.merutilm.rff/files/prev_run_log.txt`) for bug reports.
+- **`Main.cpp` → `android_main`**:
+  - Extracts the shaders and resources from the APK to the app's data directory.
+  - Sets a virtual executable path (`<filesDir>/bin/RFF`) so RFF's relative paths keep working.
+- **Background/foreground**: the swapchain and surface are released when the window disappears and rebuilt when it
+  returns. If no image can be acquired, the frame is skipped instead of throwing.
+- **File open/save** go through temp files. Saved files are copied to the chosen document once they are
+  complete.
+
+### Mobile UI
+- Pinch zoom, the ⋮ menu button, the translucent settings panel and the bottom status bar (see above).
+- All sizes scale with display density, so touch targets have the same physical size on every phone.
+- ImGui uses **the phone's own Korean system font**, found through `/system/etc/fonts.xml`. Every candidate font
+  is checked with stb_truetype first, because some system fonts load but render no glyphs. No font is bundled.
+- **Default clarity is 0.5** (half-resolution iteration buffer) for smooth exploration on phones.
+
+### GPU differences
+- **Float32 shader variants**: every shader is compiled twice.
+  - `shaders/out` is the original, using `double`.
+  - `shaders/out_fp32` is compiled with `-DRFF_FP32`.
+  - `shaders/include/real.glsl` defines `real` (double or float) and `dstore`. Buffers keep the CPU's 64-bit
+    doubles, and in fp32 mode they are read as raw bits.
+- **Exact palette colors without float64**: a float can't hold the fraction of large iteration counts, which
+  breaks the palette into noise. The palette position is therefore computed in double-float arithmetic straight
+  from the raw 64-bit value (`shaders/include/df.glsl`, `palette_get_color_raw`). In a CPU emulation, the error
+  stayed at 0 up to 8.8e7 iterations and was about 2e-6 of a palette cycle at 1.2e9.
+- **Compute-shader iteration** needs Float64 + Int64. It is turned off (CPU iteration) on GPUs without them.
+- **Render target format**: Mali can't linear-filter `R16G16B16A16_UNORM`, so the app falls back to
+  `R16G16B16A16_SFLOAT`. Every fragment output is clamped to [0, 1] at build time (`android/compile-shaders.sh`)
+  to keep the UNORM behaviour.
+- The swapchain present mode, transform and composite alpha are picked from what the surface supports (MAILBOX is
+  optional, IDENTITY transform, OPAQUE or INHERIT).
+
+### Video export
+- H.264 / MP4 through the NDK `MediaCodec` + `MediaMuxer` (`android/src/AndroidVideoEncoder.cpp`) instead of
+  OpenCV/FFmpeg. Frames are rendered offscreen.
+- The zoom caption is drawn with a built-in 5×7 bitmap font.
+- Keyframes go to an app-private folder (`<filesDir>/keyframes`).
+
+### Bug fixes (also present in the original)
+- **Deadlock while zooming** (`ParallelRenderState::createThread`):
+  - A new render thread waited for a mutex that the main thread held while joining that same thread.
+  - Pinch zoom triggers this many times per second.
+  - The thread now waits for a one-shot signal instead.
+- **Use after unmap in video export**: the read-back buffer was unmapped before the frame was read.
+- **"Cannot save file"**: the parent directory of an export is now created when missing.
+- **Shared images sized from the requested window** instead of the real swapchain: a GPU fault (device lost) when
+  the two differ, which is always the case on Android.
+
+### Build and portability
+- **`MiniCV`** replaces OpenCV. It covers the small subset RFF uses: `cv::Mat`, PNG read/write and channel swap.
+- **`X86Compat.hpp`** provides arm64 versions of the x86 intrinsics.
+- vulkan-helper is **vendored** as a plain folder (`extern/vulkan-helper`), because the port changes it too.
+
+### Not changed
+The fractal math, references, approximation tables, compression, settings and `.rfs` / `.rfm` file formats are the
+original's. Files are compatible with desktop RFF 2.0.
+
+## Known limitations
+- The **desktop build of this fork is not maintained**: MiniCV has no `cv::VideoWriter`. Use the original
+  repository for desktop.
+- Without float64, values other than the palette position (stripes, 3D surface) use float precision. The 3D
+  fractal pass and the GPU iterator are not available there.
+- Video export is implemented but has not been tested on a device yet.
+
+---
+
+## Building
+
+Needs: Android SDK (platform 34), NDK **27.2.12479018**, CMake 3.30.5, JDK 17, Gradle 8.x, Python 3 with Pillow.
 
 ```bash
-
-git clone https://github.com/Merutilm/RFF-2.0
-cd RFF-2.0
-cmake -G "Ninja" -B build 
+git clone --recursive https://github.com/Merutilm/RFF-2.0-Android
+cd RFF-2.0-Android/android
+export ANDROID_HOME=~/Android/Sdk
+./build-deps.sh            # GMP 6.3.0 for arm64 + GLM -> android/deps
+./prepare-assets.sh        # shaders (fp64 + fp32), icon, asset list
+gradle assembleRelease     # -> app/build/outputs/apk/release/app-release.apk
 ```
-Then follow the instructions displayed in the shell.
 
+Run `prepare-assets.sh` again after changing anything under `shaders/` or `res/`.
 
+## Keeping up with RFF 2.0
 
-
-### Troubleshooting
-#### for Windows
-If the built application does not launch:
-
-- Make sure `clang64\bin` is added to your `Path`
-- Restart the terminal or your PC
-- Launch the application from `clang64.exe`
-- Verify required DLLs exist in `clang64\bin`
+When the original project is updated, its changes are merged into this fork.
 
 ```bash
-mkdir build
-
-cmake -B build -G "Ninja" -S . \
--DCMAKE_TOOLCHAIN_FILE=cmake/windows-x86_64.cmake
--DRFF_BUILD_PROFILE=Native
--DMSYS2_CLANG="C:/msys64/clang64"
-
-cmake --build build
+git remote add upstream https://github.com/Merutilm/RFF-2.0   # once
+git fetch upstream
+git merge upstream/master
 ```
 
+- **Conflicts in files this fork changed**: keep both intents. The `[Android]` / `RFF_FP32` comments explain what
+  each change is for.
+- **Shaders**: new `double` code must become `real` / `dstore` so that the fp32 variant still compiles. The output
+  of `prepare-assets.sh` lists every shader skipped for fp32.
+- **vulkan-helper**: the original keeps it as a submodule, this fork vendors it. When upstream moves the submodule,
+  merge the vulkan-helper changes into `extern/vulkan-helper` by hand.
+- **Line endings**: the original stores files with mixed CRLF/LF. Files keep their original line ending so the
+  diffs stay small.
 
-## Features
-- The status bar on the window means the following (from left to right):
+---
 
-1. The iterations of the pixel pointed to by the mouse cursor
-2. The zoom of current location.
-3. The estimated period of this location. (The number in parentheses is the length of the Reference and `MPA` array.)
-4. The elapsed time since the calculation started
-5. The Process
+## Google Play
 
-- Video renderer is built-in!
-1. Use `Dynamic Map` or `Static Map` to generate video `keyframes`. \
-This option is in `Data Settings` in `Video` menu.
-2. `Dynamic Map` stores whole iteration data each pixel. It requires large capacity. \
-the extension is `.rfm`.
-3. `Static Map` stores as `image` and `info` files. It requires less capacity but also the most `shaders` are disabled. \
-the extension of `info` file is `.rfsm`.
-4. Export your own Video using existing `keyframes`.
+### Store listing (draft)
 
+**App name:** RFF 2.0: Fractal Deep Zoom
 
-- Find the nearest Minibrot with `Locate Minibrot` in `Explore` menu.
-- More features will be added soon.
+**Short description** (80 characters max)
+- EN: Explore the Mandelbrot set to extreme depths, rendered on your phone's GPU.
+- KO: 휴대폰 GPU로 만델브로트 집합을 끝없이 깊이 확대해 보세요.
 
-## Uses of AI
-- The installer and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `0.5%` of the total source code.
+**Full description (EN)**
 
-- `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
+> RFF 2.0 is a Mandelbrot set explorer built for extreme depth. It uses perturbation theory and its own
+> acceleration algorithms (MPA, SRPC, HNRE), which keep zooms far beyond 10^300 practical, even on a phone.
+>
+> • Pinch to zoom anywhere, drag to look around
+> • Hundreds of millions of iterations, with smooth and exact coloring
+> • Palettes, stripes, surface lighting, bloom and more post effects
+> • Save and load locations and render settings (compatible with RFF 2.0 for desktop)
+> • Export zoom videos (H.264 MP4)
+>
+> Rendering uses Vulkan. GPUs without double precision are supported. The app has no ads and no tracking,
+> and it does not collect any data.
+>
+> RFF 2.0 for Android is free software (GPL-3.0). The original RFF 2.0 is by Merutilm. The Android port
+> was written by Claude Opus 5.5 with Merutilm. Source code: https://github.com/Merutilm/RFF-2.0-Android
 
-- `Claude Sonnet 5.5` was used solely to validate and benchmark my `HNRE` algorithm.
+**전체 설명 (KO)**
 
-- `Claude Opus 5.5` proposed new optimized algorithm: `HNRE+STMS` for `Locate Minibrot`.
+> RFF 2.0은 극한의 깊이까지 들어가는 만델브로트 집합 탐색기입니다. 섭동 이론과 자체 가속 알고리즘(MPA, SRPC, HNRE)을
+> 사용해 10^300을 훨씬 넘는 배율도 휴대폰에서 현실적인 시간 안에 렌더링합니다.
+>
+> • 두 손가락으로 원하는 곳을 확대하고, 한 손가락으로 둘러보기
+> • 수억 회의 반복 계산과 부드럽고 정확한 색 표현
+> • 팔레트, 스트라이프, 표면 조명, 블룸 등 다양한 후처리 효과
+> • 위치와 렌더링 설정 저장·불러오기 (데스크톱 RFF 2.0과 호환)
+> • 확대 영상 내보내기 (H.264 MP4)
+>
+> 렌더링에는 Vulkan을 사용하며, 배정밀도를 지원하지 않는 GPU에서도 동작합니다. 광고와 추적이 없고, 어떤 데이터도
+> 수집하지 않습니다.
+>
+> RFF 2.0 for Android는 자유 소프트웨어(GPL-3.0)입니다. 원작 RFF 2.0의 제작자는 Merutilm이며, 안드로이드 포팅은
+> Claude Opus 5.5가 Merutilm과 함께 작성했습니다. 소스 코드: https://github.com/Merutilm/RFF-2.0-Android
 
-- `GPT-6 Astra` proposed new optimized algorithm: `STMS` for `Locate Minibrot`. 
+**Category:** Education (or Art & Design) · **Tags:** fractal, mandelbrot, math, zoom
 
-## Known Issues & Problems
-- The program was compiled with -ffast-math, so sometimes results incorrect image at some location.
+### Data safety
+- **No data collected, no data shared.** No network access (the manifest has no INTERNET permission), no
+  analytics, no ads.
+- Files are only read or written where the user picks them in the system file picker.
+- Log files stay in the app's own storage and are never sent anywhere.
+- Play still requires a privacy policy URL. A short page that states the above is enough.
 
-- This is weak for complex spiral patterns and mandelbrot plane, because there are only formulas for the  recursive julia sets.  
-  I will add that formulas in the future.
+### Before the first upload (checklist)
+- [ ] **Target API level**: since 31 Aug 2026, Google Play requires new apps and updates to target **Android 16
+      (API 36)**. The project currently targets 34. Raise `targetSdk`/`compileSdk` in `android/app/build.gradle`
+      and test, especially edge-to-edge insets and large-screen/resizing behaviour.
+- [ ] **Android App Bundle**: Play takes `.aab`, not `.apk` → `gradle bundleRelease`.
+- [ ] **Upload key**: `release` is signed with the debug key right now. Create an upload keystore, add a
+      `signingConfigs.release`, and use Play App Signing.
+- [ ] Remove or keep the startup log dump (`RffActivity.dumpLog`). It writes only to app-private storage.
+- [ ] `versionCode` must increase with every upload.
+- [ ] Store graphics: 512×512 icon (from `res/icon.png`), 1024×500 feature graphic, phone screenshots.
+- [ ] GPL-3.0: keep the source link in the listing and the app, and ship the license texts (GMP is LGPL-3.0).
 
-- Compute shader renders using single precision; it is fast but inaccurate. 
-This can lead to trouble in specific high-rotation count locations,
-the trouble was found at the following location: `1E20 main-bulb Elephant Valley` and `Elephant² Valley`.
+---
 
-- An issue occurs where the reference calculation slows down unusually at the certain very deep locations.
+## License
+
+GPL-3.0, the same as RFF 2.0 (see `LICENSE`). Third-party components keep their own licenses:
+
+| Component | License |
+|---|---|
+| GMP | LGPL-3.0 / GPL-2.0 |
+| Dear ImGui | MIT |
+| stb | MIT / public domain |
+| GLM | MIT |
+| Vulkan headers | Apache-2.0 / MIT |
+
+See `THIRD-PARTY-LICENSE` and `NOTICE`.

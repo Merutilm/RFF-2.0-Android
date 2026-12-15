@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2026-02-03.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: integrated mobile GPUs without float64 / geometry shaders are accepted.
 //
 
 #include <vulkan-helper/util/PhysicalDeviceUtils.hpp>
@@ -13,10 +15,19 @@ namespace merutilm::vkh {
         vkGetPhysicalDeviceFeatures(physicalDevice, &features);
 
         const auto indices = findQueueFamilies(physicalDevice, surface);
+#ifdef __ANDROID__
+        // [Android] The desktop rule (discrete GPU + geometryShader + shaderFloat64) rejects every phone: mobile GPUs are
+        // integrated, and e.g. Mali-G78 has neither shaderFloat64 nor shaderInt64. Without float64 the float32
+        // shader variants are used (see ShaderModule::init), so only queues and extensions are required here.
+        (void) properties;
+        (void) features;
+        return indices.isComplete() && checkDeviceExtensionSupport(physicalDevice, extensions);
+#else
         return properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU &&
                features.geometryShader && features.shaderFloat64 &&
                indices.isComplete() &&
                checkDeviceExtensionSupport(physicalDevice, extensions);
+#endif
     }
 
     QueueFamilyIndices PhysicalDeviceUtils::findQueueFamilies(const VkPhysicalDevice physicalDevice,

@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-07-13.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: shaders are loaded from the extracted assets; float32 variants on GPUs without shaderFloat64.
 //
 
 #include <vulkan-helper/engine/pipeline/ShaderModule.hpp>
@@ -44,7 +46,22 @@ namespace merutilm::vkh {
 
     void ShaderModule::init() {
 
-        std::ifstream file(ExecutableUtils::getExecutableDirectory()/ ".." / filename, std::ios::binary);
+        std::filesystem::path filePath = ExecutableUtils::getExecutableDirectory() / ".." / filename;
+        if (!rootOverride.empty()) {
+            // [Android] rootOverride = extracted asset directory. Every shader exists twice:
+            //   shaders/out/      : original source, uses double (needs shaderFloat64)
+            //   shaders/out_fp32/ : same source compiled with -DRFF_FP32, double -> float (any GPU, e.g. Mali-G78)
+            // See android/compile-shaders.sh and shaders/include/real.glsl. Shaders that only make sense with
+            // float64 (compute iterators) have no fp32 variant; they are never created on such GPUs.
+            const bool fp64 = core.getPhysicalDeviceLoader().getPhysicalDeviceFeatures().shaderFloat64 && !forceFp32;
+            std::string name = filename;
+            if (!fp64) {
+                if (const auto pos = name.find("shaders/out/"); pos != std::string::npos)
+                    name.replace(pos, 12, "shaders/out_fp32/");
+            }
+            filePath = std::filesystem::path(rootOverride) / name;
+        }
+        std::ifstream file(filePath, std::ios::binary);
         if (!file.is_open()) {
             throw exception_invalid_args("invalid filename : " + filename);
         }

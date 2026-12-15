@@ -1,10 +1,25 @@
 //
 // Created by Merutilm on 2025-08-08.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: pinch zoom, top-right menu button, translucent Control panel, bottom status bar, system
+//   Korean font for ImGui, clarity 0.5 default, R16G16B16A16 format fallback, compute shader availability checks.
 //
 
 #include "RFF2.hpp"
 
 #include <ranges>
+#include <fstream>
+#include <filesystem>
+#include <vector>
+#include <string>
+#include <cstdlib>
+#ifdef __ANDROID__
+// [Android] A private copy of stb_truetype (the font rasterizer ImGui uses) to check system fonts before handing them
+// to ImGui (see canStbReadFont). STBTT_STATIC keeps its symbols local to this file, so they do not clash with ImGui's.
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include <stb_truetype.h>
+#endif
 
 #include "../algorithm/MB2Locator.hpp"
 #include "../io/RFFLocationBinary.hpp"
@@ -34,8 +49,12 @@
 #include "FnVideo.hpp"
 #include "IOUtilities.h"
 #include "imgui.h"
+#ifndef __ANDROID__
 #include "nfd.hpp"
-#include "opencv2/opencv.hpp"
+#endif
+// OpenCV is replaced by MiniCV in this fork (there is no OpenCV build for Android): it implements the small
+// subset RFF uses (cv::Mat, imread, imwrite, cvtColor).
+#include "../util/MiniCV.hpp"
 #include "vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp"
 #include "vulkan-helper/engine/window/PlatformWindow.hpp"
 #include "vulkan-helper/util/BarrierUtils.hpp"
@@ -58,7 +77,9 @@ namespace merutilm::rff2 {
         multithreadedManager = std::make_unique<MultithreadedRenderManager>(*rootWindowContext);
         computeShaderManager = std::make_unique<ComputeShaderRenderManager>(*rootWindowContext);
         approxTableCache = std::make_unique<ApproxTableBuffer>(engine->getCore());
+#ifndef __ANDROID__
         NFD::Init();
+#endif
         initImGui();
     }
 
@@ -77,7 +98,9 @@ namespace merutilm::rff2 {
     void RFF2::onQuit() {
         state.cancel();
         renderer = nullptr;
+#ifndef __ANDROID__
         NFD::Quit();
+#endif
     }
 
 
@@ -244,7 +267,13 @@ namespace merutilm::rff2 {
                                            .hnre = {.hnrePeriodRequests = {},
                                                     .hnreRadiusThresholdPower = 0,
                                                     .hnreMaxIterationMultiplier = 100}},
+#ifdef __ANDROID__
+                // [Android] clarity 0.5 by default: the iteration buffer is rendered at half the screen resolution
+                // (clarityMultiplier scales the internal image extent), which keeps exploration fluid on phones.
+                .render = {.display = RndDisplayPresets::Medium().genDisplay(),
+#else
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
+#endif
                            .computeShader = RndComputePresets::None().genComputeShader()},
                 .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
                            .stripe = ShdStripePresets::Disabled().genStripe(),
@@ -362,6 +391,22 @@ namespace merutilm::rff2 {
                 zoomAnimationInfo.endDrag();
                 requests.requestRecompute();
             }
+        });
+        // [Android] Pinch zoom. `scale` is the finger-distance ratio since the previous pinch event and RFF's zoom is
+        // stored as log10, so log10(scale) is exactly the zoom increment: fingers twice as far apart -> +0.301 =
+        // 2x zoom, just as a mouse wheel step adds a fixed log10 increment. The zoom center is the midpoint of the
+        // fingers (like the cursor for the wheel). The increment is clamped so the zoom never goes below ZOOM_MIN,
+        // and tiny steps are ignored so that a resting pinch does not restart the render every frame.
+        eventSystem.mouseWheel.onPinch.add([this](const float scale, const int px, const int py) {
+            double inc = std::log10(static_cast<double>(scale));
+            const double cur = std::max(Constants::Fractal::ZOOM_MIN, settings.fractal.general.logZoom);
+            if (cur + inc < Constants::Fractal::ZOOM_MIN) {
+                inc = Constants::Fractal::ZOOM_MIN - cur;
+            }
+            if (std::abs(inc) < 1e-6) {
+                return;
+            }
+            zoom(getMouseXOnIterationBuffer(px), getMouseYOnIterationBuffer(py), inc);
         });
         eventSystem.mouseWheel.onMouseScroll.add([this](const int value) {
             settings.fractal.general.logZoom = std::max(Constants::Fractal::ZOOM_MIN, settings.fractal.general.logZoom);
@@ -519,9 +564,12 @@ namespace merutilm::rff2 {
 #ifdef USE_EXPERIMENTAL_3D
         renderer->rg1->fractal3d->resetPiplineVI(iw, ih);
 #endif
-        renderer->computeIterateFloat->setExtent({.width = iw, .height = ih});
-        renderer->computeIterateFex->setExtent({.width = iw, .height = ih});
-        renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
+        // the compute pipelines are not created on GPUs without Float64/Int64 (null pointers, see RFF2Renderer)
+        if (isComputeShaderAvailable()) {
+            renderer->computeIterateFloat->setExtent({.width = iw, .height = ih});
+            renderer->computeIterateFex->setExtent({.width = iw, .height = ih});
+            renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
+        }
 
         renderer->visibleIterationBufferData = std::make_unique<GraphicsMatrixBuffer<double>>(
                 rootWindowContext->core, iw, ih, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -536,12 +584,132 @@ namespace merutilm::rff2 {
         createImGuiContext(renderer->imguiRenderContext);
     }
 
+#ifdef __ANDROID__
+    // Checks that stb_truetype (which ImGui uses) can open the font at this TTC index and that it has Hangul + Latin.
+    // Why: some system fonts (e.g. certain CFF/TTC faces on Samsung firmware) load "successfully" in ImGui but give
+    // empty glyph outlines, so every text in the UI disappeared. Parsing the font and decoding two real glyph
+    // outlines here first lets such fonts be skipped and the next candidate tried.
+    static bool canStbReadFont(const std::string &file, const int index) {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) return false;
+        const std::vector<unsigned char> data((std::istreambuf_iterator(in)), {});
+        if (data.empty()) return false;
+        const int offset = stbtt_GetFontOffsetForIndex(data.data(), index);
+        if (offset < 0) return false;
+        stbtt_fontinfo info;
+        if (!stbtt_InitFont(&info, data.data(), offset)) return false;
+        // the glyphs must exist and their outlines must be readable (non-empty shapes)
+        for (const int cp : {0xAC00, 0x41}) {
+            const int g = stbtt_FindGlyphIndex(&info, cp);
+            if (g == 0) return false;
+            stbtt_vertex *v = nullptr;
+            const int n = stbtt_GetGlyphShape(&info, g, &v);
+            stbtt_FreeShape(&info, v);
+            if (n <= 0) return false;
+        }
+        return true;
+    }
+
+    // Parses /system/etc/fonts.xml (+ vendor customization files) for a family whose lang contains "ko".
+    // Returns candidate (file, ttc index) pairs, regular weight first.
+    // fonts.xml is the system's own font configuration (readable by every app). It is parsed with plain string
+    // search because only <family lang="..."> and its <font weight=".." index="..">file</font> children matter.
+    // The fonts are not bundled in the APK: the phone's own Korean font is used, as requested.
+    static std::vector<std::pair<std::string, int>> findAndroidSystemKoreanFonts() {
+        std::vector<std::pair<std::string, int>> result;
+        const auto addIfExists = [&result](const std::string &file, int index) {
+            for (const char *dir : {"/system/fonts/", "/product/fonts/", "/system/product/fonts/"}) {
+                const std::string p = std::string(dir) + file;
+                if (std::filesystem::exists(p)) {
+                    result.emplace_back(p, index);
+                    return;
+                }
+            }
+        };
+        for (const char *xml : {"/system/etc/fonts.xml", "/system/etc/font_fallback.xml",
+                                "/product/etc/fonts_customization.xml"}) {
+            std::ifstream in(xml);
+            if (!in) continue;
+            const std::string text((std::istreambuf_iterator(in)), {});
+            size_t pos = 0;
+            while ((pos = text.find("<family", pos)) != std::string::npos) {
+                const size_t headEnd = text.find('>', pos);
+                const size_t end = text.find("</family>", pos);
+                if (headEnd == std::string::npos || end == std::string::npos) break;
+                const std::string head = text.substr(pos, headEnd - pos);
+                const size_t langPos = head.find("lang=\"");
+                const bool korean = langPos != std::string::npos &&
+                                    head.substr(langPos, head.find('"', langPos + 6) - langPos).find("ko") != std::string::npos;
+                if (korean) {
+                    std::vector<std::pair<std::string, int>> fonts;
+                    size_t f = headEnd;
+                    while ((f = text.find("<font", f)) != std::string::npos && f < end) {
+                        const size_t tagEnd = text.find('>', f);
+                        const size_t close = text.find("</font>", tagEnd);
+                        if (tagEnd == std::string::npos || close == std::string::npos) break;
+                        const std::string tag = text.substr(f, tagEnd - f);
+                        std::string file = text.substr(tagEnd + 1, close - tagEnd - 1);
+                        file.erase(0, file.find_first_not_of(" \t\r\n"));
+                        if (const size_t lt = file.find('<'); lt != std::string::npos) file.erase(lt);
+                        file.erase(file.find_last_not_of(" \t\r\n") + 1);
+                        int index = 0;
+                        if (const size_t ip = tag.find("index=\""); ip != std::string::npos)
+                            index = std::atoi(tag.c_str() + ip + 7);
+                        const bool regular = tag.find("weight=\"400\"") != std::string::npos &&
+                                             tag.find("italic") == std::string::npos;
+                        if (regular) fonts.insert(fonts.begin(), {file, index});
+                        else fonts.emplace_back(file, index);
+                        f = close;
+                    }
+                    for (const auto &[file, index] : fonts) addIfExists(file, index);
+                }
+                pos = end;
+            }
+        }
+        // common fallbacks
+        addIfExists("NotoSansCJK-Regular.ttc", 1);
+        addIfExists("NotoSansKR-Regular.otf", 0);
+        return result;
+    }
+#endif
+
     void RFF2::initImGui() {
 
         const ImGuiIO &io = ImGui::GetIO();
         const std::filesystem::path path =
                 vkh::ExecutableUtils::getExecutableDirectory() / ".." / "res" / "IBMPlexSansKR-Medium.ttf";
+#ifdef __ANDROID__
+        // Use the phone's own Korean system font. Every candidate is verified by actually building the atlas and
+        // looking up Hangul + Latin glyphs (stb_truetype cannot read every system font / TTC index).
+        const float density = glfwAndroidGetDensityScale();
+        const auto tryFont = [&io, density](const std::string &file, const int index) {
+            if (!canStbReadFont(file, index)) {
+                vkh::logger::log("ImGui font candidate {} (index {}): unreadable", file, index);
+                return false;
+            }
+            io.Fonts->Clear();
+            ImFontConfig cfg;
+            cfg.FontNo = index;
+            ImFont *f = io.Fonts->AddFontFromFileTTF(file.c_str(), 15.0f * density, &cfg, io.Fonts->GetGlyphRangesKorean());
+            const bool ok = f != nullptr;
+            vkh::logger::log("ImGui font candidate {} (index {}): {}", file, index, ok ? "OK" : "rejected");
+            return ok;
+        };
+        bool fontOk = false;
+        for (const auto &[file, index] : findAndroidSystemKoreanFonts()) {
+            if ((fontOk = tryFont(file, index))) break;
+        }
+        if (!fontOk && std::filesystem::exists(path)) fontOk = tryFont(path.string(), 0);
+        if (!fontOk) {
+            vkh::logger::log_err_silent("No usable Korean font, using the ImGui default font");
+            io.Fonts->Clear();
+            ImFontConfig cfg;
+            cfg.SizePixels = 13.0f * density;
+            io.Fonts->AddFontDefault(&cfg);
+        }
+#else
         io.Fonts->AddFontFromFileTTF(path.string().data(), 20.0f, nullptr, io.Fonts->GetGlyphRangesKorean());
+#endif
 
         ImGuiStyle &style = ImGui::GetStyle();
 
@@ -577,21 +745,118 @@ namespace merutilm::rff2 {
         style.FrameBorderSize = 0.0f;
         style.WindowBorderSize = 0.0f;
         style.ChildBorderSize = 0.0f;
+
+#ifdef __ANDROID__
+        // [Android] Touch friendly sizes: everything is multiplied by the display density (1.0 = 160 dpi), so touch
+        // targets have the same physical size on every phone. Panels are translucent black (the fractal stays
+        // visible behind the settings), as requested for the mobile UI.
+        style.FramePadding = ImVec2(10.0f * density * 0.5f, 8.0f * density * 0.5f);
+        style.ItemSpacing = ImVec2(8.0f * density * 0.5f, 8.0f * density * 0.5f);
+        style.ItemInnerSpacing = ImVec2(6.0f * density * 0.5f, 6.0f * density * 0.5f);
+        style.ScrollbarSize = 14.0f * density;
+        style.GrabMinSize = 14.0f * density;
+        style.TouchExtraPadding = ImVec2(4.0f * density, 4.0f * density);
+        style.WindowRounding = 10.0f * density * 0.5f;
+        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.72f);
+        style.Colors[ImGuiCol_PopupBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.88f);
+        style.Colors[ImGuiCol_ChildBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        style.Colors[ImGuiCol_FrameBg] = ImVec4(1.0f, 1.0f, 1.0f, 0.10f);
+        style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(1.0f, 1.0f, 1.0f, 0.16f);
+        style.Colors[ImGuiCol_FrameBgActive] = ImVec4(1.0f, 1.0f, 1.0f, 0.22f);
+        style.Colors[ImGuiCol_Button] = ImVec4(1.0f, 1.0f, 1.0f, 0.14f);
+        style.Colors[ImGuiCol_ButtonHovered] = ImVec4(1.0f, 1.0f, 1.0f, 0.20f);
+        style.Colors[ImGuiCol_ButtonActive] = ImVec4(1.0f, 1.0f, 1.0f, 0.28f);
+        style.Colors[ImGuiCol_Header] = ImVec4(1.0f, 1.0f, 1.0f, 0.12f);
+        style.Colors[ImGuiCol_ScrollbarBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
     }
 
 
     void RFF2::renderImGui() {
-
+#ifdef __ANDROID__
+        renderMenuButtonImGui();
+#endif
         renderControlImGui();
         renderStatusImGui();
     }
+
+#ifdef __ANDROID__
+    // [Android] Round three-dot button in the top-right corner, inside the system-bar insets (status bar, camera
+    // cutout). Tapping it toggles the Control panel (showControl). The dots are drawn with the ImGui draw list, so no
+    // icon font is needed.
+    void RFF2::renderMenuButtonImGui() {
+        const ImGuiIO &io = ImGui::GetIO();
+        int it = 0, ib = 0, il = 0, ir = 0;
+        glfwAndroidGetInsets(rootWindowContext->getWindow()->getWindow(), &it, &ib, &il, &ir);
+        const float density = glfwAndroidGetDensityScale();
+        const float size = 44.0f * density;
+        const float margin = 8.0f * density;
+
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - static_cast<float>(ir) - size - margin,
+                                       static_cast<float>(it) + margin));
+        ImGui::SetNextWindowSize(ImVec2(size, size));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, size * 0.5f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.55f));
+        ImGui::Begin("##MenuButton", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoNav |
+                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::SetCursorPos(ImVec2(0, 0));
+        if (ImGui::InvisibleButton("##dots", ImVec2(size, size))) {
+            showControl = !showControl;
+        }
+        const ImVec2 p = ImGui::GetWindowPos();
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        const float r = size * 0.075f;
+        const float cx = p.x + size * 0.5f;
+        const float cy = p.y + size * 0.5f;
+        const ImU32 col = IM_COL32(255, 255, 255, 235);
+        dl->AddCircleFilled(ImVec2(cx, cy - size * 0.2f), r, col);
+        dl->AddCircleFilled(ImVec2(cx, cy), r, col);
+        dl->AddCircleFilled(ImVec2(cx, cy + size * 0.2f), r, col);
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+    }
+#endif
 
 
     void RFF2::renderControlImGui() {
         if (!showControl)
             return;
+#ifdef __ANDROID__
+        // [Android] The Control panel is a fixed translucent panel below the menu button: full width in portrait,
+        // at least 55% of the width in landscape, ending above the status bar. No title bar, not movable.
+        {
+            const ImGuiIO &io = ImGui::GetIO();
+            int it = 0, ib = 0, il = 0, ir = 0;
+            glfwAndroidGetInsets(rootWindowContext->getWindow()->getWindow(), &it, &ib, &il, &ir);
+            const float density = glfwAndroidGetDensityScale();
+            const float margin = 8.0f * density;
+            const float top = static_cast<float>(it) + 44.0f * density + margin * 2;
+            const float W = io.DisplaySize.x;
+            const float H = io.DisplaySize.y;
+            const bool portrait = H >= W;
+            const float availW = W - static_cast<float>(il + ir) - margin * 2;
+            const float panelW = portrait ? availW : std::min(availW, std::max(availW * 0.55f, 360.0f * density));
+            const float bottom = H - static_cast<float>(ib) - margin - (showStatus ? statusBarHeight + margin : 0.0f);
+            ImGui::SetNextWindowPos(ImVec2(W - static_cast<float>(ir) - margin - panelW, top));
+            ImGui::SetNextWindowSize(ImVec2(panelW, std::max(100.0f, bottom - top)));
+        }
+        ImGui::Begin("Control", nullptr,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+        // finger drag scrolling on non-interactive areas
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && !ImGui::IsAnyItemActive() &&
+            ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6.0f)) {
+            ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+        }
+        ImGui::Checkbox("Show Status", &showStatus);
+#else
         ImGui::SetNextWindowSizeConstraints(ImVec2(300, 200), ImVec2(1920, 1080));
         ImGui::Begin("Control", nullptr);
+#endif
         if (ImGui::BeginTabBar("Control")) {
             if (ImGuiUtils::BeginTabItem("File")) {
                 FnFile::saveShader(*this);
@@ -668,6 +933,69 @@ namespace merutilm::rff2 {
         ImGui::End();
     }
 
+#ifdef __ANDROID__
+    // [Android] Status bar pinned to the bottom edge (toggle: "Show Status" in the Control panel). The items flow into as
+    // many lines as the width needs. The number of lines is measured first, because the window has to be placed
+    // at (bottom - height) before anything is drawn. The height is kept in statusBarHeight so the Control panel can
+    // end above it.
+    void RFF2::renderStatusImGui() {
+        if (!showStatus) {
+            statusBarHeight = 0;
+            return;
+        }
+        const ImGuiIO &io = ImGui::GetIO();
+        int it = 0, ib = 0, il = 0, ir = 0;
+        glfwAndroidGetInsets(rootWindowContext->getWindow()->getWindow(), &it, &ib, &il, &ir);
+        const float pad = 6.0f * glfwAndroidGetDensityScale();
+        const float availW = io.DisplaySize.x - static_cast<float>(il + ir) - pad * 2;
+        const float lineH = ImGui::GetTextLineHeight();
+        const float sepW = ImGui::CalcTextSize("  |").x;
+
+        // flow layout: measure first, so the bar height fits the number of lines
+        int lines = 1;
+        float x = 0;
+        for (const auto &si: statusInfos) {
+            if (si.status.empty()) continue;
+            const float w = ImGui::CalcTextSize(si.status.c_str()).x + sepW;
+            if (x > 0 && x + w > availW) {
+                ++lines;
+                x = 0;
+            }
+            x += w;
+        }
+        const float height = static_cast<float>(lines) * (lineH + 2.0f) + pad * 2;
+        statusBarHeight = height;
+
+        ImGui::SetNextWindowPos(ImVec2(static_cast<float>(il), io.DisplaySize.y - static_cast<float>(ib) - height));
+        ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - static_cast<float>(il + ir), height));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.62f));
+        ImGui::Begin("##StatusBar", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoNav |
+                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
+        float cx = 0;
+        bool first = true;
+        for (const auto &si: statusInfos) {
+            if (si.status.empty()) continue;
+            const float w = ImGui::CalcTextSize(si.status.c_str()).x + sepW;
+            if (!first && cx + w <= availW) {
+                ImGui::SameLine(0, 0);
+            } else if (!first) {
+                cx = 0;
+            }
+            ImGui::TextUnformatted(si.status.c_str());
+            ImGui::SameLine(0, 0);
+            ImGui::TextDisabled("  |");
+            cx += w;
+            first = false;
+        }
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+    }
+#else
     void RFF2::renderStatusImGui() {
 
         const float height = ImGui::GetTextLineHeight() + ImGui::GetStyle().WindowPadding.y * 2;
@@ -701,6 +1029,7 @@ namespace merutilm::rff2 {
         ImGui::PopStyleVar();
         ImGui::End();
     }
+#endif
 
     void RFF2::refreshSharedImgContexts(const VkExtent2D extent) {
         using namespace SharedImageContextIndices;
@@ -722,19 +1051,35 @@ namespace merutilm::rff2 {
             };
         };
 
+        // The main render images are color attachments that later passes sample with a linear filter. For
+        // R16G16B16A16_UNORM, SAMPLED_IMAGE_FILTER_LINEAR is optional in Vulkan, and Mali-G78 does not support it
+        // (the attachment usage itself is supported). Fall back to R16G16B16A16_SFLOAT, for which all three features
+        // are mandatory. Unlike UNORM, SFLOAT does not clamp what is written to [0, 1], so values > 1 or NaN would
+        // survive between passes (washed-out white image); android/compile-shaders.sh therefore clamps every
+        // fragment shader output to [0, 1], which reproduces the UNORM behaviour.
+        const VkFormat mainFormat = [this] {
+            VkFormatProperties fp{};
+            vkGetPhysicalDeviceFormatProperties(rootWindowContext->core.getPhysicalDeviceLoader().getPhysicalDeviceHandle(),
+                                                VK_FORMAT_R16G16B16A16_UNORM, &fp);
+            constexpr VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                                 VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+            const bool ok = (fp.optimalTilingFeatures & need) == need;
+            vkh::logger::log("Main render image format: {}", ok ? "R16G16B16A16_UNORM" : "R16G16B16A16_SFLOAT (fallback)");
+            return ok ? VK_FORMAT_R16G16B16A16_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
+        }();
         const auto internalImageExtent =
                 RendererUtils::getInternalImageExtent(extent, settings.render.display.clarityMultiplier);
         const auto blurredImageExtent =
                 RendererUtils::getBlurredImageExtent(extent, settings.render.display.clarityMultiplier);
 
         sharedImg.appendMultiframeImageContext(MF_MAIN_RENDER_IMAGE_PRIMARY,
-                                               iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
+                                               iiiGetter(internalImageExtent, mainFormat,
                                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                                                  VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
                                                                  VK_IMAGE_USAGE_SAMPLED_BIT));
         sharedImg.appendMultiframeImageContext(
                 MF_MAIN_RENDER_IMAGE_SECONDARY,
-                iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
+                iiiGetter(internalImageExtent, mainFormat,
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
                                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         sharedImg.appendMultiframeImageContext(
@@ -973,7 +1318,7 @@ namespace merutilm::rff2 {
         } else {
             renderData = nullptr;
 
-            if (const RFFResult r = createAppropriateRenderData(s.render.computeShader.use, logZoom, startTime, frt,
+            if (const RFFResult r = createAppropriateRenderData(s.render.computeShader.use && isComputeShaderAvailable(), logZoom, startTime, frt,
                                                                 dcMax, exp10, capacity);
                 r != RFFResults::SUCCESS) {
                 return r;
@@ -1041,7 +1386,8 @@ namespace merutilm::rff2 {
         const auto fexDat = dynamic_cast<FexMB2RenderData *>(renderData.get());
         const auto doubleDat = dynamic_cast<DoubleMB2RenderData *>(renderData.get());
         const auto dexDat = dynamic_cast<DexMB2RenderData *>(renderData.get());
-        if (s.render.computeShader.use && renderData->getReference()) {
+        // CPU iteration whenever the GPU can not run the compute iterators (no Float64/Int64)
+        if (s.render.computeShader.use && isComputeShaderAvailable() && renderData->getReference()) {
             if (renderData->getReference()->hnreCount() > 1) {
                 Utilities::updateNotice("\"Compute shader\" feature in HNRE reference");
                 return false;
@@ -1059,8 +1405,10 @@ namespace merutilm::rff2 {
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
-            renderer->computeIterateFex->clearMeta(*computeShaderManager->commandPool);
-            renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
+            if (isComputeShaderAvailable()) {
+                renderer->computeIterateFex->clearMeta(*computeShaderManager->commandPool);
+                renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
+            }
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
             } else if (dexDat) {

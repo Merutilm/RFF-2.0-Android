@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-07-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: the swapchain can be released while the app is in the background.
 //
 
 #pragma once
@@ -33,6 +35,11 @@ namespace merutilm::vkh {
 
         void recreate(VkExtent2D extent);
 
+        // Destroys the swapchain and its image views (surface lost). recreate() builds a fresh one afterwards.
+        void release();
+
+        [[nodiscard]] bool isReleased() const { return swapchain == nullptr; }
+
         [[nodiscard]] VkSwapchainKHR getSwapchainHandle() const { return swapchain; }
 
         [[nodiscard]] std::span<const VkImage> getSwapchainImages() const { return swapchainImages; }
@@ -49,7 +56,8 @@ namespace merutilm::vkh {
 
         void setupSwapchainImages();
 
-        void destroyImageViews() const;
+        // not const any more: resets every view handle to nullptr, so calling it twice (release() then cleanup()) is safe
+        void destroyImageViews();
 
     protected:
         void init() override;

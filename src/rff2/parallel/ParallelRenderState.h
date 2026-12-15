@@ -1,9 +1,13 @@
 //
 // Created by Merutilm on 2025-05-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Fix: deadlock between createThread() and a new thread that had not started yet.
 //
 
 #pragma once
 #include <functional>
+#include <future>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -25,14 +29,26 @@ namespace merutilm::rff2 {
             std::scoped_lock lock(mutex);
 
             cancelUnsafe();
-            thread = std::jthread([this, f = std::forward<T>(func)]() mutable {
-                {
-                    //wait until jthread allocation
-                    std::scoped_lock lock2(mutex);
-                }
-
+            // The new thread must not run f() before `thread` holds it: f() reads the stop token through
+            // interruptRequested(), i.e. from `thread`. Read too early, it is either the previous (already stopped)
+            // thread's token, so f() quits at once, or a data race with the move-assignment below.
+            //
+            // The original waited for that by locking `mutex` at the start of the new thread. That deadlocks:
+            //   main : createThread #1 locks mutex, starts T1, unlocks   (T1 not scheduled yet)
+            //   main : createThread #2 locks mutex, cancelUnsafe() -> T1.join()   (waits for T1)
+            //   T1   : starts, locks mutex -> blocked, main holds it      (waits for main)
+            // Pinch zoom calls createThread many times per second, so on Android this happened regularly.
+            //
+            // Now the new thread waits for a one-shot signal instead. It is set right after the assignment, still
+            // inside this function, so it is always set before any later createThread() can join this thread, and
+            // the joined thread never waits for anything the joining thread holds.
+            auto assigned = std::make_shared<std::promise<void>>();
+            std::shared_future<void> ready = assigned->get_future().share();
+            thread = std::jthread([ready, f = std::forward<T>(func)]() mutable {
+                ready.wait();
                 f();
             });
+            assigned->set_value();
         }
 
         [[nodiscard]] std::stop_token stopToken() const;

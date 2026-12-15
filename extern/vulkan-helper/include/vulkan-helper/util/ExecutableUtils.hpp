@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 7/4/26.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: virtual executable path inside the app's data directory.
 //
 
 #pragma once
@@ -9,6 +11,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__ANDROID__)
+// nothing
 #elif __linux__
 #include <limits.h>
 #include <unistd.h>
@@ -19,8 +23,16 @@
 
 namespace merutilm::vkh::ExecutableUtils {
 
+#ifdef __ANDROID__
+    // Android has no meaningful executable path. The app sets a virtual one (<filesDir>/bin/RFF) so that
+    // relative lookups such as "../res" and "../shaders" resolve inside the app's data directory.
+    inline std::filesystem::path androidExecutablePath = "/data/local/tmp/bin/RFF";
+#endif
+
     inline std::filesystem::path getExecutablePath() {
-#ifdef _WIN32
+#ifdef __ANDROID__
+        return androidExecutablePath;
+#elif defined(_WIN32)
 
         std::string buffer(MAX_PATH, '\0');
 

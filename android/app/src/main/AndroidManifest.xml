@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Modified by Claude Opus 5.5 on 2026-12-15.
+    New file for the Android port.
+    Vulkan 1.0 required (android.hardware.vulkan.version 0x400003 = 1.0.3). configChanges keeps the activity alive
+    on rotation/resize: the native code rebuilds the swapchain instead of the whole app restarting.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.merutilm.rff">
+
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+
+    <application
+        android:label="RFF 2.0"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:allowBackup="false"
+        android:largeHeap="true">
+
+        <activity
+            android:name=".RffActivity"
+            android:exported="true"
+            android:label="RFF 2.0"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|smallestScreenSize|density|uiMode"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:windowSoftInputMode="adjustNothing"
+            android:launchMode="singleTask">
+            <meta-data android:name="android.app.lib_name" android:value="rff" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

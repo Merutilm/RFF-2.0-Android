@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-05-14.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: the compute-shader option is ignored on GPUs without Float64/Int64.
 //
 
 #include "FnRender.hpp"
@@ -88,7 +90,8 @@ namespace merutilm::rff2 {
 
     void FnRender::setComputeShader(RFF2 &app) {
 
-        if (!app.engine->getCore().getPhysicalDeviceLoader().getPhysicalDeviceFeatures().shaderInt64)
+        // the compute iterators need shaderFloat64 as well as shaderInt64 (the original checked Int64 only)
+        if (!app.isComputeShaderAvailable())
             return;
 
         ImGuiUtils::BeginSettings("Compute Shader");

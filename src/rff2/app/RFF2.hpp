@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-08-08.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: UI state for the menu button / status bar, isComputeShaderAvailable().
 //
 
 #pragma once
@@ -38,7 +40,9 @@ namespace merutilm::rff2 {
         UpdateRequests requests = {};
         RFF2Renderer *renderer = nullptr;
 
-        bool showControl = true;
+        bool showControl = false;   // the Control panel starts hidden; opened by the top-right menu button (mobile)
+        bool showStatus = true;     // bottom status bar, toggled from the Control panel (mobile)
+        float statusBarHeight = 0;  // measured every frame, so the Control panel can end above the status bar
 
         std::atomic<bool> recomputeFirstRefresh = false;
         std::atomic<bool> updateFractalFrame = false;
@@ -56,6 +60,13 @@ namespace merutilm::rff2 {
         BackgroundThreads backgroundThreads = BackgroundThreads();
 
     public:
+        /// Compute-shader iteration needs shaderFloat64 and shaderInt64. Otherwise the CPU renderer is used.
+        /// Without them the compute pipelines are not even created (RFF2Renderer), so every use is guarded by this.
+        [[nodiscard]] bool isComputeShaderAvailable() const {
+            const auto &f = const_cast<std::optional<vkh::Engine> &>(engine)->getCore().getPhysicalDeviceLoader().getPhysicalDeviceFeatures();
+            return f.shaderFloat64 && f.shaderInt64 && !vkh::ShaderModule::forceFp32;
+        }
+
         explicit RFF2(vkh::ApplicationCreateInfo info, vkh::WindowInitializerSettings wic) :
             Application(std::move(info), std::move(wic)) {}
 
@@ -225,6 +236,9 @@ namespace merutilm::rff2 {
 
     protected:
         void renderImGui() override;
+#ifdef __ANDROID__
+        void renderMenuButtonImGui();
+#endif
 
 
     private:

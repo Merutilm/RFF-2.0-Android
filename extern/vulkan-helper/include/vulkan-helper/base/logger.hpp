@@ -1,9 +1,16 @@
 //
 // Created by Merutilm on 2025-08-13.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: log output goes to logcat (tag "RFF"); the GTK dialogs are desktop-Linux only.
 //
 
 #pragma once
 #include <vulkan-helper/base/pch.hpp>
+#ifdef __ANDROID__
+// [Android] stdout/stderr of an app are not shown anywhere on Android, so every log line is sent to logcat
+// (read it with: adb logcat -s RFF). RffActivity also dumps it to prev_run_log.txt on the next start.
+#include <android/log.h>
+#endif
 
 namespace merutilm::vkh {
     struct logger {
@@ -12,8 +19,13 @@ namespace merutilm::vkh {
         template<typename... Args>
         static void log_err_silent(std::format_string<Args...> message, Args &&...args) {
             const std::tm tm = get_tm();
+#ifdef __ANDROID__
+            __android_log_print(ANDROID_LOG_ERROR, "RFF", "%s", std::format(message, std::forward<Args>(args)...).c_str());
+            (void) tm;
+#else
             std::cerr << current_put_time(&tm) << " | " << std::format(message, std::forward<Args>(args)...) << "\n"
                       << std::flush;
+#endif
         }
 
 
@@ -24,7 +36,8 @@ namespace merutilm::vkh {
 #ifdef _WIN32
             MessageBox(nullptr, fmt.data(), "Error", MB_ICONERROR | MB_OK);
 #endif
-#ifdef __linux__
+            // The Android NDK also defines __linux__, but there is no GTK on Android -> desktop Linux only.
+#if defined(__linux__) && !defined(__ANDROID__)
             gtk_init_check(nullptr, nullptr);
             GtkWidget *dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_OK,
                                                        "%s", fmt.data());
@@ -45,7 +58,7 @@ namespace merutilm::vkh {
             int result = MessageBox(nullptr, fmt.data(), title.data(), MB_ICONWARNING | MB_OKCANCEL);
             return result == IDOK;
 #endif
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
             gtk_init_check(nullptr, nullptr);
             GtkWidget *dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
                                                        GTK_BUTTONS_OK_CANCEL, "%s", fmt.data());
@@ -58,13 +71,23 @@ namespace merutilm::vkh {
                 gtk_main_iteration();
             return response == GTK_RESPONSE_OK;
 #endif
+#ifdef __ANDROID__
+            // [Android] No blocking modal dialog from the render thread: log the question and answer "OK".
+            __android_log_print(ANDROID_LOG_WARN, "RFF", "%s: %s", title.c_str(), fmt.c_str());
+            return true;
+#endif
         }
 
         template<typename... Args>
         static void log(std::format_string<Args...> message, Args &&...args) {
             const std::tm tm = get_tm();
+#ifdef __ANDROID__
+            __android_log_print(ANDROID_LOG_INFO, "RFF", "%s", std::format(message, std::forward<Args>(args)...).c_str());
+            (void) tm;
+#else
             std::cout << current_put_time(&tm) << " | " << std::format(message, std::forward<Args>(args)...) << "\n"
                       << std::flush;
+#endif
         }
 
         static std::tm get_tm() {
@@ -73,7 +96,7 @@ namespace merutilm::vkh {
             std::tm tm = {};
 #ifdef _WIN32
             localtime_s(&tm, &time);
-#elif __linux__
+#elif defined(__linux__) || defined(__ANDROID__)
             localtime_r(&time, &tm);
 #endif
             return tm;

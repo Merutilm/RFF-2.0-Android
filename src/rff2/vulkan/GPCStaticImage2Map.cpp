@@ -1,7 +1,10 @@
 //
 // Created by Merutilm on 2025-09-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: 8-bit fallback for GPUs without linear filtering of R16G16B16A16_UNORM.
 //
 
+#include <vector>
 #include "GPCStaticImage2Map.hpp"
 
 #include "../io/RFFStaticMapBinary.hpp"
@@ -23,10 +26,28 @@ namespace merutilm::rff2 {
     }
 
     void GPCStaticImage2Map::setImages(const cv::Mat &normal, const cv::Mat &zoomed) const {
-        const auto n = vkh::BufferImageContextUtils::imageFromByteColorArray(wc.core, wc.getCommandPool(), VK_FORMAT_R16G16B16A16_UNORM, static_cast<uint32_t>(normal.cols), static_cast<uint32_t>(normal.rows),
-        4, 16, false, reinterpret_cast<std::byte*>(normal.data));
-        const auto z = vkh::BufferImageContextUtils::imageFromByteColorArray(wc.core, wc.getCommandPool(), VK_FORMAT_R16G16B16A16_UNORM, static_cast<uint32_t>(normal.cols), static_cast<uint32_t>(normal.rows),
-        4, 16, false, reinterpret_cast<std::byte*>(zoomed.data));
+        // These images are sampled with a linear filter. Linear filtering of R16G16B16A16_UNORM is optional
+        // (not supported on Mali); fall back to 8-bit RGBA there.
+        VkFormatProperties fp{};
+        vkGetPhysicalDeviceFormatProperties(wc.core.getPhysicalDeviceLoader().getPhysicalDeviceHandle(),
+                                            VK_FORMAT_R16G16B16A16_UNORM, &fp);
+        const bool linear16 = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+        const auto upload = [&](const cv::Mat &m) {
+            const auto w = static_cast<uint32_t>(m.cols);
+            const auto h = static_cast<uint32_t>(m.rows);
+            if (linear16) {
+                return vkh::BufferImageContextUtils::imageFromByteColorArray(wc.core, wc.getCommandPool(), VK_FORMAT_R16G16B16A16_UNORM,
+                                                                             w, h, 4, 16, false, reinterpret_cast<std::byte *>(m.data));
+            }
+            std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
+            const auto *src = reinterpret_cast<const uint16_t *>(m.data);
+            // 16 -> 8 bit: keep the high byte; (v >> 8) / 255 matches v / 65535 to within one 8-bit step
+            for (size_t i = 0; i < px.size(); ++i) px[i] = static_cast<uint8_t>(src[i] >> 8);
+            return vkh::BufferImageContextUtils::imageFromByteColorArray(wc.core, wc.getCommandPool(), VK_FORMAT_R8G8B8A8_UNORM,
+                                                                         w, h, 4, 8, false, reinterpret_cast<std::byte *>(px.data()));
+        };
+        const auto n = upload(normal);
+        const auto z = upload(zoomed);
         auto &imageDesc = getDescriptor(SET_IMAGES);
         imageDesc.get<vkh::CombinedImageSampler>(0, BINDING_IMAGES_NORMAL).setUniqueImageContext(n);
         imageDesc.get<vkh::CombinedImageSampler>(0, BINDING_IMAGES_ZOOMED).setUniqueImageContext(z);

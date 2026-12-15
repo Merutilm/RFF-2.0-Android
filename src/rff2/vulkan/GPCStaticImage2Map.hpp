@@ -1,9 +1,11 @@
 //
 // Created by Merutilm on 2025-09-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: MiniCV instead of OpenCV.
 //
 
 #pragma once
-#include "opencv2/core/mat.hpp"
+#include "../util/MiniCV.hpp"
 #include "vulkan-helper/engine/configurator/GeneralPostProcessGraphicsPipelineConfigurator.hpp"
 
 namespace merutilm::rff2 {

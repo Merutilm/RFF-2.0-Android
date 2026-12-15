@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2026-02-07.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: pinch callback.
 //
 
 #pragma once
@@ -84,6 +86,9 @@ namespace merutilm::vkh {
         static void processMouseButton(GLFWwindow *window, int button, int action, int mods);
 
         static void processScroll(GLFWwindow *window, double x, double y);
+
+        // Android touch pinch gesture (scale since the previous event, gesture center).
+        static void processPinch(GLFWwindow *window, float scale, double x, double y);
 
         static void processWindowSize(GLFWwindow *window, int width, int height);
 

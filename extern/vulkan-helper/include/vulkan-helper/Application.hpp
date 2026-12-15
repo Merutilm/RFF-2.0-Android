@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2026-02-06.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: the shared images are sized from the real swapchain extent.
 //
 
 #pragma once
@@ -37,9 +39,14 @@ namespace merutilm::vkh {
 
         template<typename App> requires std::is_base_of_v<Application, App>
         static void start(ApplicationCreateInfo info, WindowInitializerSettings wic) {
-            VkExtent2D extent = {.width = static_cast<uint32_t>(wic.widthInfo.first), .height = static_cast<uint32_t>(wic.heightInfo.first)};
             App app(std::move(info), std::move(wic));
-            app.refreshSharedImgContexts(extent);
+            // [Android] Size the shared images from the swapchain that was actually created, not from the requested
+            // window size (wic.widthInfo/heightInfo). On Android the system decides the window size: e.g. a Galaxy S21
+            // gives 1080x2320 while 1080x1920 was requested. The render passes use framebuffers of the swapchain size,
+            // so shared images smaller than that are written out of bounds, which killed the GPU on Mali
+            // (VK_ERROR_DEVICE_LOST on the very first frame; found with the validation layer:
+            // "framebuffer height 2320 > image height 1920"). On desktop both sizes are equal, so nothing changes.
+            app.refreshSharedImgContexts(app.rootWindowContext->getSwapchain().getSwapchainExtent());
             app.registerRenderers();
             app.callRenderContextRefreshed();
             app.addListeners();

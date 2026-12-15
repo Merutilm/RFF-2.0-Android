@@ -1,3 +1,7 @@
+//
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: `real` (real.glsl) instead of double.
+//
 #include <common.glsl>
 #include <desc_stripe.glsl>
 #include <desc_time.glsl>
@@ -5,7 +9,7 @@
 #ifndef UTILS_STRIPE_INCLUDE
 #define UTILS_STRIPE_INCLUDE
 
-float stripe_get_multiplier(double iteration){
+float stripe_get_multiplier(real iteration){
 
     if(stripe_settings.type == ST_NONE) return 1;
 
@@ -20,7 +24,7 @@ float stripe_get_multiplier(double iteration){
             break;
     }
 
-    double iter_curr = iteration - (stripe_settings.offset + stripe_settings.animation_speed * time_settings.time);
+    real iter_curr = iteration - (stripe_settings.offset + stripe_settings.animation_speed * dload(time_settings.time));
     float black;
     float rat1 = float(mod(iter_curr, stripe_settings.first_interval)) / stripe_settings.first_interval;
     float rat2 = float(mod(iter_curr, stripe_settings.second_interval)) / stripe_settings.second_interval;

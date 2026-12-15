@@ -1,8 +1,11 @@
 //
 // Created by Merutilm on 10/24/26.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: explicit <span> include.
 //
 
 #pragma once
+#include <span> // libc++ (Android NDK) does not include it transitively like libstdc++ does
 #include <cassert>
 #include <cstdint>
 #include <string>

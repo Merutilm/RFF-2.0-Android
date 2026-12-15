@@ -1,4 +1,8 @@
 #version 450
+//
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: `real` (real.glsl) instead of double.
+//
 #include <common.glsl>
 
 // define descriptors
@@ -26,7 +30,7 @@ layout (location = 0) out vec4 color;
 void main() {
 
     ivec2 iter_coord = ivec2(gl_FragCoord.xy);
-    double iteration = get_log_iteration(iter_coord);
+    real iteration = get_log_iteration(iter_coord);
     float multiplier = stripe_get_multiplier(iteration);
 
     color = vec4(texelFetch(canvas, ivec2(gl_FragCoord.xy), 0).rgb * multiplier, 1);

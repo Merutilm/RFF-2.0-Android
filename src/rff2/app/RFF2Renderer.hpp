@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-09-05.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: the compute iterators are created only on GPUs with Float64 + Int64.
 //
 
 #pragma once
@@ -93,9 +95,15 @@ namespace merutilm::rff2 {
             };
             descriptorStorage = std::make_unique<SharedDescriptorStorage>(engine, wc);
 
-            computeIterateFloat = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<float>>(configurators, engine, wc);
-            computeIterateFex = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<fex>>(configurators, engine, wc);
-            computeIgnoreIsolated = vkh::ComputePipelineConfigurator::createComputePipeline<CPCInterpolateIsolated>(configurators, engine, wc);
+            const auto &gpuFeatures = engine.getCore().getPhysicalDeviceLoader().getPhysicalDeviceFeatures();
+            if (gpuFeatures.shaderFloat64 && gpuFeatures.shaderInt64) {
+                // These compute shaders require Float64 + Int64 (their SPIR-V declares those capabilities, so creating
+                // them fails on e.g. Mali-G78). Without them the pointers stay null and the CPU path is used; every
+                // access is guarded by RFF2::isComputeShaderAvailable().
+                computeIterateFloat = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<float>>(configurators, engine, wc);
+                computeIterateFex = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<fex>>(configurators, engine, wc);
+                computeIgnoreIsolated = vkh::ComputePipelineConfigurator::createComputePipeline<CPCInterpolateIsolated>(configurators, engine, wc);
+            }
             computeBoxBlur = vkh::ComputePipelineConfigurator::createComputePipeline<CPCBoxBlur>(configurators, engine, wc);
             rc0 = vkh::RenderContextUtils::attachRenderContext<RenderGraph0>(
                     &rg0, configurators, engine, wc,

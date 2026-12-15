@@ -1,12 +1,14 @@
 //
 // Created by Merutilm on 2025-06-23.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: MiniCV instead of OpenCV.
 //
 
 #pragma once
 #include <filesystem>
 
 #include "RFFMapBinary.hpp"
-#include "opencv2/core/mat.hpp"
+#include "../util/MiniCV.hpp"
 
 namespace merutilm::rff2 {
     struct RFFStaticMapBinary final : RFFMapBinary {

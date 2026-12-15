@@ -1,11 +1,13 @@
 //
 // Created by Merutilm on 2026-04-26.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: x86 intrinsic headers replaced by X86Compat.hpp (arm64 equivalents on non-x86 targets).
 //
 
 #pragma once
 #include <functional>
 #include <thread>
-#include <xmmintrin.h>
+#include "../util/X86Compat.hpp"
 
 namespace merutilm::rff2 {
 

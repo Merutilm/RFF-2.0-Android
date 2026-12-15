@@ -1,5 +1,7 @@
 //
 // Created by Merutilm on 2025-07-09.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Android port: release(), present mode / transform / composite alpha chosen from what the surface supports.
 //
 
 #include <vulkan-helper/engine/window/Swapchain.hpp>
@@ -21,8 +23,20 @@ namespace merutilm::vkh {
         destroyImageViews();
         oldSwapchain = swapchain;
         createSwapchain(&swapchain, oldSwapchain, extent);
-        vkDestroySwapchainKHR(core.getLogicalDevice().getLogicalDeviceHandle(), oldSwapchain, nullptr);
+        // after release() there is no old swapchain to retire
+        if (oldSwapchain != nullptr) {
+            vkDestroySwapchainKHR(core.getLogicalDevice().getLogicalDeviceHandle(), oldSwapchain, nullptr);
+        }
+        oldSwapchain = nullptr;
         setupSwapchainImages();
+    }
+
+    void Swapchain::release() {
+        destroyImageViews();
+        if (swapchain != nullptr) {
+            vkDestroySwapchainKHR(core.getLogicalDevice().getLogicalDeviceHandle(), swapchain, nullptr);
+            swapchain = nullptr;
+        }
     }
 
 
@@ -52,6 +66,34 @@ namespace merutilm::vkh {
         const VkSurfaceCapabilitiesKHR capabilities = core.getPhysicalDeviceLoader().populateSurfaceCapabilities(surface.getSurfaceHandle());
         updateSwapchainExtent(extent);
 
+        // MAILBOX (the original choice) is optional in Vulkan and many Android drivers do not expose it.
+        // FIFO is the only mode every implementation must support, so use MAILBOX only when it is listed.
+        VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR; // always available
+        {
+            uint32_t modeCount = 0;
+            vkGetPhysicalDeviceSurfacePresentModesKHR(core.getPhysicalDeviceLoader().getPhysicalDeviceHandle(),
+                                                      surface.getSurfaceHandle(), &modeCount, nullptr);
+            std::vector<VkPresentModeKHR> modes(modeCount);
+            vkGetPhysicalDeviceSurfacePresentModesKHR(core.getPhysicalDeviceLoader().getPhysicalDeviceHandle(),
+                                                      surface.getSurfaceHandle(), &modeCount, modes.data());
+            if (std::ranges::find(modes, VK_PRESENT_MODE_MAILBOX_KHR) != modes.end()) {
+                presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+            }
+        }
+#ifdef __ANDROID__
+        // [Android] currentTransform is ROTATE_90/270 when the phone is turned. Using it would require rotating every
+        // render pass ourselves (the images would be in display orientation). With IDENTITY the compositor rotates
+        // the presented image instead (a little extra work for it), and RFF keeps rendering in window orientation.
+        const VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+#else
+        const VkSurfaceTransformFlagBitsKHR preTransform = capabilities.currentTransform;
+#endif
+        // OPAQUE is not guaranteed on Android (some drivers only expose INHERIT).
+        const VkCompositeAlphaFlagBitsKHR compositeAlpha =
+                (capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+                        ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                        : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+
         if (const VkSwapchainCreateInfoKHR createInfo = {
             .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
             .pNext = nullptr,
@@ -70,9 +112,9 @@ namespace merutilm::vkh {
                                          ? 0
                                          : static_cast<uint32_t>(queueFamilyIndices.size()),
             .pQueueFamilyIndices = graphicsFamily == presentFamily ? nullptr : queueFamilyIndices.data(),
-            .preTransform = capabilities.currentTransform,
-            .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-            .presentMode = VK_PRESENT_MODE_MAILBOX_KHR,
+            .preTransform = preTransform,
+            .compositeAlpha = compositeAlpha,
+            .presentMode = presentMode,
             .clipped = VK_TRUE,
             .oldSwapchain = old
         }; vkCreateSwapchainKHR(core.getLogicalDevice().getLogicalDeviceHandle(), &createInfo, nullptr, target) !=
@@ -97,15 +139,14 @@ namespace merutilm::vkh {
     }
 
 
-    void Swapchain::cleanup() {
-        destroyImageViews();
-        vkDestroySwapchainKHR(core.getLogicalDevice().getLogicalDeviceHandle(), swapchain, nullptr);
-    }
+    void Swapchain::cleanup() { release(); }
 
-    void Swapchain::destroyImageViews() const {
-        const uint32_t maxFramesInFlight = core.getPhysicalDeviceLoader().getMaxFramesInFlight();
-        for (uint32_t i = 0; i < maxFramesInFlight; ++i) {
-            vkDestroyImageView(core.getLogicalDevice().getLogicalDeviceHandle(), swapchainImageViews[i], nullptr);
+    void Swapchain::destroyImageViews() {
+        for (auto &view: swapchainImageViews) {
+            if (view != nullptr) {
+                vkDestroyImageView(core.getLogicalDevice().getLogicalDeviceHandle(), view, nullptr);
+                view = nullptr;
+            }
         }
     }
 }

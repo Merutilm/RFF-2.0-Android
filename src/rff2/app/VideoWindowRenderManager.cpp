@@ -1,11 +1,13 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.5 on 2026-12-15.
+//   Fix: the read-back buffer is no longer unmapped before it is read.
 //
 
 #include "VideoWindowRenderManager.hpp"
 
 #include "../vulkan/RenderGraphPresentPrepareImgui.hpp"
-#include "opencv2/imgproc.hpp"
+#include "../util/MiniCV.hpp"
 #include "vulkan-helper/engine/executor/ScopedCommandBufferExecutor.hpp"
 #include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
@@ -192,8 +194,8 @@ namespace merutilm::rff2 {
                                                         srcBuffer, dstBuffer);
         }
         wc.getSyncObject().getFence(frameIndex).wait();
-
-        vkh::BufferContext::unmapMemory(wc.core, dstBuffer);
+        // Stays mapped: VideoBufferCache's cv::Mat points into this memory and is read after this function returns.
+        // (Unmapping here, as before, made generateFrame() read unmapped memory.) VideoBufferCache::cleanup unmaps it.
         return VideoBufferCache(wc.core, std::move(dstBuffer), static_cast<int>(videoExtent.width),
                                 static_cast<int>(videoExtent.height),
                                 calculateLogZoom(targetSettings.video.data.defaultZoomIncrement, renderer->currentFrame));
