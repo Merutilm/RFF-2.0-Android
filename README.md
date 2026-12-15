@@ -121,7 +121,8 @@ shader variants by itself. See [GPU differences](#gpu-differences).
 - `windows_dependency/` (Windows DLLs stored with Git LFS) is **filtered out of the whole history**. Android
   does not use it, and GitHub refuses pushes that reference LFS objects the repository does not hold. As a
   result, commit hashes differ from the original repository (the original `e70831e` is `c8ec559` here), while
-  messages, authors and dates are unchanged.
+  messages, authors and dates are unchanged. Later upstream changes are ported by hand (see below), so the LFS
+  history never comes back.
 
 ### Not changed
 The fractal math, references, approximation tables, compression, settings and `.rfs` / `.rfm` file formats are the
@@ -153,25 +154,23 @@ Run `prepare-assets.sh` again after changing anything under `shaders/` or `res/`
 
 ## Keeping up with RFF 2.0
 
-When the original project is updated, its changes are merged into this fork.
+Upstream updates are **not merged**. Each change in the original is reviewed and ported by hand, so that it is
+checked against the Android and fp32 modifications (a plain merge could silently undo one of them, e.g. new
+`double` code in a shader would break the fp32 build).
 
 ```bash
-android/sync-upstream.sh      # needs git-filter-repo (pip install git-filter-repo)
+android/upstream-changes.sh   # new upstream commits + changed files since the last sync, full diff to a file
 ```
 
-The script clones the original, removes `windows_dependency/` from its history with the same filter used for this
-fork, and merges the result. The filter is deterministic, so the commits this fork already has come out
-identical, and git finds the right common ancestor. Never merge the unfiltered original directly: that would
-bring the LFS history back, and GitHub would refuse the push.
-
-- **Conflicts in files this fork changed**: keep both intents. The `[Android]` / `RFF_FP32` comments explain what
-  each change is for.
-- **Shaders**: new `double` code must become `real` / `dstore` so that the fp32 variant still compiles. The output
-  of `prepare-assets.sh` lists every shader skipped for fp32.
-- **vulkan-helper**: the original keeps it as a submodule, this fork vendors it. When upstream moves the submodule,
-  merge the vulkan-helper changes into `extern/vulkan-helper` by hand.
-- **Line endings**: the original stores files with mixed CRLF/LF. Files keep their original line ending so the
-  diffs stay small.
+- `android/UPSTREAM_SYNC` holds the upstream commit (original hash) this fork is synced to. After porting a set
+  of changes, update it to the new upstream commit in the same commit as the port, and mention the upstream
+  commits in the message.
+- **Shaders**: new `double` code becomes `real` / `dstore`. The output of `prepare-assets.sh` lists every shader
+  skipped for fp32, so anything new in that list needs a look.
+- **vulkan-helper**: the original keeps it as a submodule. When upstream moves the submodule, port the
+  vulkan-helper changes into `extern/vulkan-helper`.
+- **windows_dependency/** changes are ignored.
+- **Line endings**: the original stores files with mixed CRLF/LF. Ported files keep their own line ending.
 
 ---
 
