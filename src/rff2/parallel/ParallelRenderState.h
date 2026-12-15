@@ -2,12 +2,12 @@
 // Created by Merutilm on 2025-05-09.
 // Modified by Claude Opus 5.5 on 2026-12-15.
 //   Fix: deadlock between createThread() and a new thread that had not started yet.
+//   Upstream fixed it the same way in c363e42; the code is now identical to upstream, only the comments differ.
 //
 
 #pragma once
 #include <functional>
 #include <future>
-#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -42,13 +42,15 @@ namespace merutilm::rff2 {
             // Now the new thread waits for a one-shot signal instead. It is set right after the assignment, still
             // inside this function, so it is always set before any later createThread() can join this thread, and
             // the joined thread never waits for anything the joining thread holds.
-            auto assigned = std::make_shared<std::promise<void>>();
-            std::shared_future<void> ready = assigned->get_future().share();
+            // (A local promise is enough: the new thread only holds the shared_future, whose shared state outlives
+            // the promise, and set_value() is called before this function returns.)
+            std::promise<void> promise;
+            std::shared_future<void> ready = promise.get_future().share();
             thread = std::jthread([ready, f = std::forward<T>(func)]() mutable {
                 ready.wait();
                 f();
             });
-            assigned->set_value();
+            promise.set_value();
         }
 
         [[nodiscard]] std::stop_token stopToken() const;

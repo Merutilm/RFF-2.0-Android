@@ -1,7 +1,8 @@
 //
 // Created by Merutilm on 2025-09-12.
 // Modified by Claude Opus 5.5 on 2026-12-15.
-//   Fix: unmap the read-back buffer only after it has been read (also a desktop bug).
+//   Fix: unmap the read-back buffer only after it has been read (also a desktop bug; fixed upstream the same
+//   way in c363e42).
 //
 
 #pragma once

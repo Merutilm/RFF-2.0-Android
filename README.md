@@ -104,12 +104,13 @@ shader variants by itself. See [GPU differences](#gpu-differences).
 - The zoom caption is drawn with a built-in 5×7 bitmap font.
 - Keyframes go to an app-private folder (`<filesDir>/keyframes`).
 
-### Bug fixes (also present in the original)
+### Bug fixes
 - **Deadlock while zooming** (`ParallelRenderState::createThread`):
   - A new render thread waited for a mutex that the main thread held while joining that same thread.
   - Pinch zoom triggers this many times per second.
-  - The thread now waits for a one-shot signal instead.
-- **Use after unmap in video export**: the read-back buffer was unmapped before the frame was read.
+  - The thread now waits for a one-shot signal instead. Upstream applied the same fix in `c363e42`.
+- **Use after unmap in video export**: the read-back buffer was unmapped before the frame was read. Also fixed
+  upstream in `c363e42`.
 - **"Cannot save file"**: the parent directory of an export is now created when missing.
 - **Shared images sized from the requested window** instead of the real swapchain: a GPU fault (device lost) when
   the two differ, which is always the case on Android.

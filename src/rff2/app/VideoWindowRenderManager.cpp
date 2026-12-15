@@ -1,7 +1,7 @@
 //
 // Created by Merutilm on 2025-09-06.
 // Modified by Claude Opus 5.5 on 2026-12-15.
-//   Fix: the read-back buffer is no longer unmapped before it is read.
+//   Fix: the read-back buffer is no longer unmapped before it is read (fixed upstream the same way in c363e42).
 //
 
 #include "VideoWindowRenderManager.hpp"
