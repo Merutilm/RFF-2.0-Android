@@ -118,6 +118,10 @@ shader variants by itself. See [GPU differences](#gpu-differences).
 - **`MiniCV`** replaces OpenCV. It covers the small subset RFF uses: `cv::Mat`, PNG read/write and channel swap.
 - **`X86Compat.hpp`** provides arm64 versions of the x86 intrinsics.
 - vulkan-helper is **vendored** as a plain folder (`extern/vulkan-helper`), because the port changes it too.
+- `windows_dependency/` (Windows DLLs stored with Git LFS) is **filtered out of the whole history**. Android
+  does not use it, and GitHub refuses pushes that reference LFS objects the repository does not hold. As a
+  result, commit hashes differ from the original repository (the original `e70831e` is `c8ec559` here), while
+  messages, authors and dates are unchanged.
 
 ### Not changed
 The fractal math, references, approximation tables, compression, settings and `.rfs` / `.rfm` file formats are the
@@ -152,10 +156,13 @@ Run `prepare-assets.sh` again after changing anything under `shaders/` or `res/`
 When the original project is updated, its changes are merged into this fork.
 
 ```bash
-git remote add upstream https://github.com/Merutilm/RFF-2.0   # once
-git fetch upstream
-git merge upstream/master
+android/sync-upstream.sh      # needs git-filter-repo (pip install git-filter-repo)
 ```
+
+The script clones the original, removes `windows_dependency/` from its history with the same filter used for this
+fork, and merges the result. The filter is deterministic, so the commits this fork already has come out
+identical, and git finds the right common ancestor. Never merge the unfiltered original directly: that would
+bring the LFS history back, and GitHub would refuse the push.
 
 - **Conflicts in files this fork changed**: keep both intents. The `[Android]` / `RFF_FP32` comments explain what
   each change is for.
